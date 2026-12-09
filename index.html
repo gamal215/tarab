@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#e5b83e">
+<title>طرب — عود وناي وطبلة</title>
+<meta name="description" content="طرب: لعبة أكشن صغيرة. العود والناي والطبلة أسلحة، واللحن اللي بتعزفه هو الكومبو.">
+<style>
+  :root {
+    --paper: #e5b83e;
+    --ink: #141308;
+    --red: #4e4f26;
+    --gold: #f2ce56;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink);
+    font-family: "Noto Kufi Arabic", "Cairo", system-ui, Tahoma, sans-serif;
+    touch-action: none; user-select: none;
+  }
+  #stage { position: fixed; inset: 0; display: block; }
+
+  .hud { position: fixed; z-index: 3; display: flex; align-items: center; gap: 10px; pointer-events: none; }
+  .top { inset-inline: 0; top: 0; justify-content: space-between; padding: max(10px, env(safe-area-inset-top)) 16px 0; }
+  .title { display: flex; align-items: baseline; gap: 8px; }
+  .title h1 { margin: 0; font-size: 1.5rem; letter-spacing: 1px; }
+  .title span { font-size: .7rem; opacity: .6; }
+  .stats { display: flex; gap: 14px; font-size: .85rem; align-items: center; }
+  .hearts { letter-spacing: 2px; color: var(--ink); font-size: 1.05rem; }
+
+  .melody {
+    position: fixed; z-index: 3; inset-inline: 0; bottom: calc(102px + env(safe-area-inset-bottom));
+    display: flex; justify-content: center; gap: 8px; pointer-events: none;
+  }
+  .melody i {
+    width: 13px; height: 13px; border-radius: 50%;
+    border: 2px solid var(--paper); background: transparent; opacity: .55;
+    transition: background .12s ease, transform .12s ease, opacity .12s ease;
+  }
+  .melody i.on { background: var(--paper); border-color: var(--paper); opacity: 1; transform: scale(1.2); }
+
+  .pad {
+    position: fixed; z-index: 4; inset-inline: 0; bottom: 0;
+    display: flex; gap: 10px; justify-content: center;
+    padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .pad button {
+    flex: 1 1 0; max-width: 150px; font: inherit; cursor: pointer;
+    border: 3px solid var(--ink); border-radius: 16px; background: var(--paper); color: var(--ink);
+    padding: 8px 6px 6px; display: grid; gap: 2px; justify-items: center;
+    box-shadow: 0 4px 0 var(--ink);
+    transition: transform .06s ease, box-shadow .06s ease, background .1s ease;
+  }
+  .pad button:active, .pad button.hit { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); background: var(--gold); }
+  .pad b { font-size: .95rem; }
+  .pad small { font-size: .62rem; opacity: .65; }
+  .pad .key { position: absolute; }
+
+  .overlay {
+    position: fixed; inset: 0; z-index: 8; display: grid; place-items: center;
+    background: rgba(242, 228, 203, .94); text-align: center; padding: 24px;
+  }
+  .overlay[hidden] { display: none; }
+  .overlay h2 { font-size: 1.6rem; margin: 0 0 6px; }
+  .overlay p { margin: 0 0 16px; font-size: .85rem; line-height: 1.9; opacity: .8; max-width: 420px; }
+  .overlay button {
+    font: inherit; font-size: 1rem; padding: 12px 26px; border-radius: 14px;
+    border: 3px solid var(--ink); background: var(--ink); color: var(--paper);
+    box-shadow: 0 4px 0 var(--ink); cursor: pointer;
+  }
+  .overlay button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+  .legend { display: grid; gap: 6px; font-size: .8rem; margin-bottom: 18px; text-align: start; }
+  .legend b { color: var(--red); }
+  .mark {
+    position: fixed; z-index: 3; inset-inline-start: 14px; bottom: calc(8px + env(safe-area-inset-bottom));
+    font-size: .62rem; opacity: .55; pointer-events: none; letter-spacing: .5px;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="stage"></canvas>
+
+<header class="hud top">
+  <div class="title"><h1>طرب</h1><span>عود · ناي · طبلة</span></div>
+  <div class="stats">
+    <span class="hearts" id="hearts">♥♥♥♥♥</span>
+    <span id="score">٠</span>
+  </div>
+</header>
+
+<div class="melody" id="melody"></div>
+
+<div class="mark">© جمال أيمن</div>
+
+<div class="pad">
+  <button type="button" data-move="1"><b>عود</b><small>مسحة واسعة · ١</small></button>
+  <button type="button" data-move="2"><b>ناي</b><small>طعنة طويلة · ٢</small></button>
+  <button type="button" data-move="3"><b>طبلة</b><small>ضربة في الأرض · ٣</small></button>
+</div>
+
+<div class="overlay" id="intro">
+  <div>
+    <h2>طرب</h2>
+    <p>الأعداء بتيجي من الشمال واليمين. اضربهم بالعود أو الناي أو الطبلة، وكل ضربة بتعزف نغمة. سبع نغمات ورا بعض = طرب، واللي حواليك بيتطايروا.</p>
+    <div class="legend">
+      <span><b>عود</b> — مسحة واسعة قصيرة المدى</span>
+      <span><b>ناي</b> — طعنة طويلة وسريعة</span>
+      <span><b>طبلة</b> — ضربة تقيلة حواليك</span>
+    </div>
+    <button type="button" id="startBtn">ابدأ</button>
+  </div>
+</div>
+
+<div class="overlay" id="over" hidden>
+  <div>
+    <h2>خلص اللحن</h2>
+    <p id="overText"></p>
+    <button type="button" id="againBtn">تاني</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  // لوحة البوستر: أصفر وأخضر زيتي وأسود
+  const PAPER = '#e5b83e';
+  const INK = '#141308';
+  const RED = '#4e4f26';
+  const GOLD = '#f2ce56';
+
+  const HIJAZ = [293.66, 311.13, 369.99, 392.0, 440.0, 466.16, 523.25, 587.33];
+
+  const state = {
+    running: false,
+    t: 0,
+    score: 0,
+    hp: 5,
+    wave: 1,
+    spawnAt: 1.2,
+    enemies: [],
+    sparks: [],
+    notes: 0,
+    melody: [],
+    player: { x: 0, dir: 1, attack: null, cooldown: 0, invuln: 0, bob: 0 },
+    shake: 0,
+    flash: 0,
+  };
+
+  let W = 0;
+  let H = 0;
+  let groundY = 0;
+  let SC = 1; // مقياس المشهد: بيخلي الشخصيات كبيرة على أي شاشة
+  let audio = null;
+
+  /* ------------------------------------------------------------- الصوت --- */
+
+  function ensureAudio() {
+    if (!audio) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audio = new AC();
+    }
+    if (audio && audio.state === 'suspended') audio.resume();
+    return audio;
+  }
+
+  function playNote(kind, freq, strength = 1) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const gain = ac.createGain();
+    gain.connect(ac.destination);
+
+    if (kind === 'oud') {
+      const osc = ac.createOscillator();
+      const osc2 = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
+      osc.type = 'sawtooth';
+      osc2.type = 'triangle';
+      osc.frequency.value = freq;
+      osc2.frequency.value = freq * 2.01;
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2400, now);
+      filter.frequency.exponentialRampToValueAtTime(420, now + 0.32);
+      osc.connect(filter);
+      osc2.connect(filter);
+      filter.connect(gain);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.22 * strength, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      osc.start(now);
+      osc2.start(now);
+      osc.stop(now + 0.45);
+      osc2.stop(now + 0.45);
+    } else if (kind === 'ney') {
+      const osc = ac.createOscillator();
+      const vib = ac.createOscillator();
+      const vibGain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      vib.frequency.value = 5.2;
+      vibGain.gain.value = freq * 0.012;
+      vib.connect(vibGain);
+      vibGain.connect(osc.frequency);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.16 * strength, now + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+      osc.connect(gain);
+      osc.start(now);
+      vib.start(now);
+      osc.stop(now + 0.6);
+      vib.stop(now + 0.6);
+    } else {
+      // طبلة
+      const osc = ac.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * 0.5, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.18, now + 0.18);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.34 * strength, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+      osc.connect(gain);
+      osc.start(now);
+      osc.stop(now + 0.26);
+
+      const noise = ac.createBufferSource();
+      const buffer = ac.createBuffer(1, ac.sampleRate * 0.08, ac.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      noise.buffer = buffer;
+      const ng = ac.createGain();
+      ng.gain.value = 0.12 * strength;
+      noise.connect(ng);
+      ng.connect(ac.destination);
+      noise.start(now);
+    }
+  }
+
+  /* ------------------------------------------------------------ الحالة --- */
+
+  const MOVES = {
+    1: { kind: 'oud', reach: 132, width: 78, damage: 1, cooldown: 0.42, arc: true },
+    2: { kind: 'ney', reach: 220, width: 26, damage: 2, cooldown: 0.55, arc: false },
+    3: { kind: 'tabla', reach: 150, width: 150, damage: 1, cooldown: 0.85, arc: false, around: true },
+  };
+
+  function resize() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    canvas.style.width = `${W}px`;
+    canvas.style.height = `${H}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    groundY = Math.round(H * (H > W * 1.35 ? 0.63 : 0.68));
+    SC = Math.max(1, Math.min(1.8, Math.min(H / 500, W / 460)));
+    if (!state.player.x) state.player.x = W / 2;
+  }
+
+  function reset() {
+    state.running = true;
+    state.t = 0;
+    state.score = 0;
+    state.hp = 5;
+    state.wave = 1;
+    state.spawnAt = 1.0;
+    state.enemies = [];
+    state.sparks = [];
+    state.notes = 0;
+    state.melody = [];
+    state.shake = 0;
+    state.flash = 0;
+    state.player = { x: W / 2, dir: 1, attack: null, cooldown: 0, invuln: 0, bob: 0 };
+    updateHud();
+    document.getElementById('over').hidden = true;
+    document.getElementById('intro').hidden = true;
+  }
+
+  function updateHud() {
+    document.getElementById('hearts').textContent = '♥'.repeat(Math.max(0, state.hp)) + '♡'.repeat(Math.max(0, 5 - state.hp));
+    document.getElementById('score').textContent = String(state.score);
+    const strip = document.getElementById('melody');
+    if (strip.children.length !== 7) {
+      strip.innerHTML = '';
+      for (let i = 0; i < 7; i++) strip.append(document.createElement('i'));
+    }
+    [...strip.children].forEach((dot, i) => dot.classList.toggle('on', i < state.melody.length));
+  }
+
+  function spawn() {
+    const fromLeft = Math.random() > 0.5;
+    const speed = (42 + Math.min(60, state.wave * 7) + Math.random() * 18) * SC;
+    state.enemies.push({
+      x: fromLeft ? -40 * SC : W + 40 * SC,
+      dir: fromLeft ? 1 : -1,
+      speed,
+      hp: 2 + Math.floor(state.wave / 3),
+      maxHp: 2 + Math.floor(state.wave / 3),
+      phase: Math.random() * 6,
+      hit: 0,
+      dead: false,
+      kind: Math.random() > 0.72 ? 'big' : 'small',
+    });
+  }
+
+  function strike(move) {
+    const p = state.player;
+    if (!state.running || p.cooldown > 0) return;
+    const spec = MOVES[move];
+    p.cooldown = spec.cooldown;
+    p.attack = { kind: spec.kind, t: 0, dur: spec.cooldown * 0.8, spec, dir: p.dir };
+
+    const freq = HIJAZ[state.notes % HIJAZ.length];
+    playNote(spec.kind, freq, spec.kind === 'tabla' ? 1.2 : 1);
+    state.melody.push(freq);
+    state.notes++;
+    updateHud();
+
+    let hits = 0;
+    for (const enemy of state.enemies) {
+      if (enemy.dead) continue;
+      const dx = (enemy.x - p.x) * (spec.around ? 1 : p.dir);
+      const reach = spec.reach * SC;
+      const inRange = spec.around
+        ? Math.abs(enemy.x - p.x) < reach
+        : dx > -20 * SC && dx < reach;
+      if (!inRange) continue;
+      enemy.hp -= spec.damage;
+      enemy.hit = 0.25;
+      enemy.x += (spec.around ? Math.sign(enemy.x - p.x) || 1 : p.dir) * (spec.arc ? 26 : 12) * SC;
+      hits++;
+      for (let i = 0; i < 5; i++) {
+        state.sparks.push({
+          x: enemy.x, y: groundY - (46 + Math.random() * 30) * SC,
+          vx: (Math.random() - 0.5) * 160, vy: -60 - Math.random() * 120,
+          life: 0.5, color: i % 2 ? GOLD : INK,
+        });
+      }
+      if (enemy.hp <= 0) {
+        enemy.dead = true;
+        state.score += enemy.kind === 'big' ? 15 : 10;
+        state.flash = 0.12;
+      }
+    }
+    if (hits) state.shake = Math.min(10, state.shake + 4);
+
+    if (state.melody.length >= 7) tarab();
+    updateHud();
+  }
+
+  function tarab() {
+    state.melody = [];
+    state.notes = 0;
+    state.flash = 0.35;
+    state.shake = 14;
+    playNote('tabla', 130, 1.6);
+    for (const enemy of state.enemies) {
+      if (enemy.dead) continue;
+      const away = Math.sign(enemy.x - state.player.x) || 1;
+      enemy.hp -= 2;
+      enemy.x += away * 60 * SC;
+      enemy.hit = 0.3;
+      if (enemy.hp <= 0) {
+        enemy.dead = true;
+        state.score += 20;
+      }
+    }
+    for (let i = 0; i < 26; i++) {
+      state.sparks.push({
+        x: state.player.x, y: groundY - 40 * SC,
+        vx: (Math.random() - 0.5) * 420, vy: -120 - Math.random() * 220,
+        life: 0.9, color: i % 3 ? GOLD : PAPER,
+      });
+    }
+    updateHud();
+  }
+
+  /* ------------------------------------------------------------ التحديث --- */
+
+  function update(dt) {
+    if (!state.running) return;
+    state.t += dt;
+    const p = state.player;
+    p.cooldown = Math.max(0, p.cooldown - dt);
+    p.invuln = Math.max(0, p.invuln - dt);
+    p.bob += dt * 6;
+    state.shake = Math.max(0, state.shake - dt * 26);
+    state.flash = Math.max(0, state.flash - dt);
+
+    if (p.attack) {
+      p.attack.t += dt;
+      if (p.attack.t > p.attack.dur) p.attack = null;
+    }
+
+    state.wave = 1 + Math.floor(state.score / 90);
+    state.spawnAt -= dt;
+    if (state.spawnAt <= 0 && state.enemies.filter((e) => !e.dead).length < 7) {
+      spawn();
+      state.spawnAt = Math.max(0.55, 1.9 - state.wave * 0.12);
+    }
+
+    for (const enemy of state.enemies) {
+      if (enemy.dead) continue;
+      enemy.hit = Math.max(0, enemy.hit - dt);
+      enemy.phase += dt * 7;
+      const toward = Math.sign(p.x - enemy.x) || 1;
+      enemy.x += toward * enemy.speed * dt;
+      if (Math.abs(enemy.x - p.x) < 26 * SC && p.invuln <= 0) {
+        state.hp -= 1;
+        p.invuln = 1.1;
+        state.shake = 10;
+        enemy.x -= toward * 46 * SC;
+        updateHud();
+        if (state.hp <= 0) gameOver();
+      }
+    }
+    state.enemies = state.enemies.filter((e) => !e.dead || e.hit > -1);
+    state.enemies = state.enemies.filter((e) => !e.dead);
+
+    for (const spark of state.sparks) {
+      spark.life -= dt;
+      spark.x += spark.vx * dt;
+      spark.y += spark.vy * dt;
+      spark.vy += 420 * dt;
+    }
+    state.sparks = state.sparks.filter((s) => s.life > 0);
+  }
+
+  function gameOver() {
+    state.running = false;
+    document.getElementById('overText').textContent = `جبت ${state.score} نقطة. اللحن وقف هنا.`;
+    document.getElementById('over').hidden = false;
+  }
+
+  /* -------------------------------------------------------------- الرسم --- */
+
+  function drawBackground() {
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(0, 0, W, H);
+
+    // حبيبات ورقية في السما
+    ctx.fillStyle = RED;
+    ctx.globalAlpha = 0.28;
+    for (let g = 0; g < 90; g++) {
+      const gx = ((g * 137.5) % 100) / 100 * W;
+      const gy = ((g * 61.8) % 100) / 100 * H * 0.62;
+      const gs = ((g * 7) % 3) + 1.2;
+      ctx.fillRect(gx, gy, gs, gs);
+    }
+    ctx.globalAlpha = 1;
+
+    // دايرة زيتية حوالين الشمس
+    const R = Math.min(W * 0.24, H * 0.19);
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = Math.max(2, 3 * SC);
+    ctx.beginPath();
+    ctx.arc(W * 0.5, groundY - R * 1.1, R * 1.35, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = RED;
+    ctx.beginPath();
+    ctx.arc(W * 0.5, groundY - R * 1.1, R, 0, Math.PI * 2);
+    ctx.fill();
+
+    // مدينة بعيدة سودا
+    ctx.fillStyle = INK;
+    let x = -20 * SC;
+    let i = 0;
+    while (x < W + 30 * SC) {
+      const w = (46 + ((i * 29) % 34)) * SC;
+      const h = (22 + ((i * 41) % 22)) * SC;
+      if (i % 3 === 2) {
+        const cx = x + w * 0.5;
+        const mh = h * 2.6;
+        ctx.fillRect(cx - 3.5 * SC, groundY - mh, 7 * SC, mh);
+        ctx.fillRect(cx - 6.5 * SC, groundY - mh * 0.55, 13 * SC, 3.5 * SC);
+        ctx.beginPath();
+        ctx.moveTo(cx - 4.5 * SC, groundY - mh);
+        ctx.lineTo(cx, groundY - mh - 16 * SC);
+        ctx.lineTo(cx + 4.5 * SC, groundY - mh);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillRect(x, groundY - h, w, h);
+        ctx.beginPath();
+        ctx.arc(x + w * 0.5, groundY - h, w * 0.5, Math.PI, 0);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(x + w * 0.5, groundY - h - w * 0.5 - 4 * SC, 3 * SC, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      x += w + 16 * SC;
+      i++;
+    }
+
+    // نخل في الأطراف
+    for (const f of [0.05, 0.945]) {
+      const px = W * f;
+      const h = 96 * SC;
+      ctx.fillRect(px - 3.5 * SC, groundY - h, 7 * SC, h);
+      for (let k = 0; k < 6; k++) {
+        const a = -Math.PI + (k / 5) * Math.PI;
+        ctx.beginPath();
+        ctx.moveTo(px, groundY - h);
+        ctx.quadraticCurveTo(px + Math.cos(a) * 18 * SC, groundY - h - 14 * SC, px + Math.cos(a) * 36 * SC, groundY - h + 5 * SC);
+        ctx.quadraticCurveTo(px + Math.cos(a) * 18 * SC, groundY - h - 4 * SC, px, groundY - h + 5 * SC);
+        ctx.fill();
+      }
+    }
+
+    // طيور
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = Math.max(2, 2.4 * SC);
+    ctx.lineCap = 'round';
+    for (const [bx, by, bs] of [[0.17, 0.15, 1], [0.23, 0.09, 0.75], [0.79, 0.19, 0.9], [0.85, 0.12, 0.65]]) {
+      const x0 = W * bx;
+      const y0 = H * by;
+      const s0 = 12 * SC * bs;
+      ctx.beginPath();
+      ctx.moveTo(x0 - s0, y0);
+      ctx.quadraticCurveTo(x0 - s0 * 0.5, y0 - s0 * 0.75, x0, y0);
+      ctx.quadraticCurveTo(x0 + s0 * 0.5, y0 - s0 * 0.75, x0 + s0, y0);
+      ctx.stroke();
+    }
+
+    // الأرض
+    ctx.fillStyle = RED;
+    ctx.fillRect(0, groundY, W, H - groundY);
+    ctx.fillStyle = INK;
+    ctx.fillRect(0, groundY, W, Math.max(5, 6 * SC));
+  }
+
+  function drawPlayer() {
+    const p = state.player;
+    const bob = Math.sin(p.bob) * 1.6 * SC;
+    const x = p.x;
+    const y = groundY + bob;
+    const facing = p.dir;
+
+    // ظل
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.ellipse(x, groundY + 3, 30 * SC, 8 * SC, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(facing * SC * 1.5, SC * 1.5);
+
+    // رجلين
+    ctx.fillStyle = INK;
+    ctx.fillRect(-9, -14, 7, 14);
+    ctx.fillRect(2, -14, 7, 14);
+    // جلابية
+    ctx.beginPath();
+    ctx.moveTo(-16, -6);
+    ctx.quadraticCurveTo(-15, -26, -11, -45);
+    ctx.lineTo(11, -45);
+    ctx.quadraticCurveTo(15, -26, 16, -6);
+    ctx.closePath();
+    ctx.fill();
+    // دراع ماسك العود
+    ctx.beginPath();
+    ctx.moveTo(6, -42);
+    ctx.lineTo(18, -34);
+    ctx.lineTo(18, -28);
+    ctx.lineTo(6, -34);
+    ctx.closePath();
+    ctx.fill();
+    // حد ورقي حوالين الجسم
+    ctx.strokeStyle = PAPER;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-16, -6);
+    ctx.quadraticCurveTo(-15, -26, -11, -45);
+    ctx.lineTo(11, -45);
+    ctx.quadraticCurveTo(15, -26, 16, -6);
+    ctx.closePath();
+    ctx.stroke();
+    // رقبة بفاصل ورقي
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(-4, -49, 8, 5);
+    // راس
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(0, -57, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // طربوش
+    ctx.fillStyle = RED;
+    ctx.beginPath();
+    ctx.moveTo(-7.5, -63);
+    ctx.lineTo(7.5, -63);
+    ctx.lineTo(9.5, -79);
+    ctx.lineTo(-9.5, -79);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // شرابة
+    ctx.fillStyle = GOLD;
+    ctx.beginPath();
+    ctx.moveTo(9, -78);
+    ctx.quadraticCurveTo(17, -76, 14, -65);
+    ctx.lineTo(11, -66);
+    ctx.quadraticCurveTo(13, -73, 8, -74);
+    ctx.closePath();
+    ctx.fill();
+
+    // العود في إيده
+    ctx.fillStyle = GOLD;
+    ctx.beginPath();
+    ctx.ellipse(17, -28, 11, 14, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(22, -39);
+    ctx.lineTo(34, -56);
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(17, -28, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = PAPER;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(19, -35);
+    ctx.lineTo(26, -44);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // أثر الضربة
+    if (p.attack) {
+      const a = p.attack;
+      const k = 1 - a.t / a.dur;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, k);
+      ctx.translate(x, groundY - 34 * SC);
+      if (a.kind === 'oud') {
+        ctx.strokeStyle = RED;
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.arc(0, 0, a.spec.reach * SC * 0.75, -0.9 * p.dir, 0.9 * p.dir, p.dir < 0);
+        ctx.stroke();
+      } else if (a.kind === 'ney') {
+        ctx.strokeStyle = GOLD;
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(a.spec.reach * SC * p.dir, -6);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.ellipse(0, 26 * SC, a.spec.reach * SC * (1.1 - k * 0.4), 14 * SC, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawEnemy(enemy) {
+    const x = enemy.x;
+    const scale = (enemy.kind === 'big' ? 1.28 : 1) * SC;
+    const bob = Math.sin(enemy.phase) * 2 * SC;
+    const y = groundY + bob;
+
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.ellipse(x, groundY + 3, 21 * scale, 6 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = enemy.hit > 0 ? RED : INK;
+
+    // رجلين
+    ctx.fillRect(-9, -16, 6, 16);
+    ctx.fillRect(3, -16, 6, 16);
+    // جسم محدّب
+    ctx.beginPath();
+    ctx.ellipse(0, -30, 14, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = PAPER;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    // درويش مدبب
+    ctx.beginPath();
+    ctx.moveTo(-13, -38);
+    ctx.lineTo(0, -64);
+    ctx.lineTo(13, -38);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // قرون
+    ctx.beginPath();
+    ctx.moveTo(-12, -44);
+    ctx.lineTo(-22, -56);
+    ctx.lineTo(-10, -52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(12, -44);
+    ctx.lineTo(22, -56);
+    ctx.lineTo(10, -52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // عين
+    ctx.fillStyle = GOLD;
+    ctx.beginPath();
+    ctx.arc(enemy.dir > 0 ? 5 : -5, -33, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // شرايط الضربة
+    if (enemy.hit > 0) {
+      ctx.strokeStyle = PAPER;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -34, 20, -0.7, 0.7);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.setTransform(Math.min(2, window.devicePixelRatio || 1), 0, 0, Math.min(2, window.devicePixelRatio || 1), 0, 0);
+    const shakeX = (Math.random() - 0.5) * state.shake;
+    const shakeY = (Math.random() - 0.5) * state.shake;
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+    drawBackground();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, W, groundY + 6);
+    ctx.clip();
+
+    for (const enemy of state.enemies) drawEnemy(enemy);
+    drawPlayer();
+
+    for (const spark of state.sparks) {
+      ctx.globalAlpha = Math.max(0, spark.life);
+      ctx.fillStyle = spark.color;
+      ctx.fillRect(spark.x - 3, spark.y - 3, 6, 6);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(9, 9, W - 18, H - 18);
+
+    if (state.flash > 0) {
+      ctx.globalAlpha = Math.min(0.5, state.flash);
+      ctx.fillStyle = GOLD;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+
+  /* ------------------------------------------------------------ الإدخال --- */
+
+  const held = { left: false, right: false };
+
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowLeft' || event.key === 'a' || event.key === 'A') held.left = true;
+    if (event.key === 'ArrowRight' || event.key === 'd' || event.key === 'D') held.right = true;
+    if (event.key === '1') strike(1);
+    if (event.key === '2') strike(2);
+    if (event.key === '3') strike(3);
+    if (event.key === ' ' && !state.running) reset();
+  });
+  window.addEventListener('keyup', (event) => {
+    if (event.key === 'ArrowLeft' || event.key === 'a' || event.key === 'A') held.left = false;
+    if (event.key === 'ArrowRight' || event.key === 'd' || event.key === 'D') held.right = false;
+  });
+
+  document.querySelector('.pad').addEventListener('pointerdown', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    event.preventDefault();
+    const move = Number(button.dataset.move);
+    strike(move);
+    button.classList.add('hit');
+    setTimeout(() => button.classList.remove('hit'), 110);
+  });
+
+  // السحب على الشاشة يمين وشمال يمشي اللاعب
+  let drag = null;
+  canvas.addEventListener('pointerdown', (event) => {
+    drag = { x: event.clientX };
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (!drag || !state.running) return;
+    const dx = event.clientX - drag.x;
+    drag.x = event.clientX;
+    state.player.x = Math.max(40, Math.min(W - 40, state.player.x + dx));
+    if (Math.abs(dx) > 2) state.player.dir = Math.sign(dx) || state.player.dir;
+  });
+  canvas.addEventListener('pointerup', () => { drag = null; });
+  canvas.addEventListener('pointercancel', () => { drag = null; });
+
+  document.getElementById('startBtn').addEventListener('click', () => {
+    ensureAudio();
+    reset();
+  });
+  document.getElementById('againBtn').addEventListener('click', () => {
+    ensureAudio();
+    reset();
+  });
+
+  window.addEventListener('resize', resize);
+
+  /* --------------------------------------------------------------- حلقة --- */
+
+  let last = 0;
+  function frame(now) {
+    const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016);
+    last = now;
+    const p = state.player;
+    if (state.running) {
+      const move = (held.right ? 1 : 0) - (held.left ? 1 : 0);
+      if (move) {
+        p.x = Math.max(40 * SC, Math.min(W - 40 * SC, p.x + move * 320 * SC * dt));
+        p.dir = move;
+      }
+    }
+    update(dt);
+    render();
+    if (location.search.includes('debug')) document.title = `t=${state.t.toFixed(1)} enemies=${state.enemies.length} spawn=${state.spawnAt.toFixed(1)} run=${state.running}`;
+    requestAnimationFrame(frame);
+  }
+
+  resize();
+  updateHud();
+  requestAnimationFrame(frame);
+
+  // ?auto=1 يبدأ اللعب على طول (للتجربة والصور)
+  if (new URLSearchParams(location.search).has('auto')) {
+    reset();
+    const steps = Number(new URLSearchParams(location.search).get('auto')) || 180;
+    const sim = new URLSearchParams(location.search).has('sim');
+    for (let i = 0; i < steps; i++) {
+      if (sim && i % 12 === 0 && state.running) strike(1 + (Math.floor(i / 12) % 3));
+      update(1 / 60);
+    }
+    if (sim) document.title = `score=${state.score} hp=${state.hp} notes=${state.notes} enemies=${state.enemies.length} running=${state.running}`;
+  }
+})();
+</script>
+</body>
+</html>
