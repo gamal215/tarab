@@ -144,9 +144,11 @@
     sparks: [],
     notes: 0,
     melody: [],
-    player: { x: 0, dir: 1, attack: null, cooldown: 0, invuln: 0, bob: 0 },
+    player: { x: 0, dir: 1, attack: null, cooldown: 0, invuln: 0, bob: 0, walkPhase: 0, moveAmt: 0, hurt: 0 },
     shake: 0,
     flash: 0,
+    freeze: 0,
+    ripples: [],
   };
 
   let W = 0;
@@ -273,7 +275,9 @@
     state.melody = [];
     state.shake = 0;
     state.flash = 0;
-    state.player = { x: W / 2, dir: 1, attack: null, cooldown: 0, invuln: 0, bob: 0 };
+    state.player = { x: W / 2, dir: 1, attack: null, cooldown: 0, invuln: 0, bob: 0, walkPhase: 0, moveAmt: 0, hurt: 0 };
+    state.ripples = [];
+    state.freeze = 0;
     updateHud();
     document.getElementById('over').hidden = true;
     document.getElementById('intro').hidden = true;
@@ -311,7 +315,9 @@
     if (!state.running || p.cooldown > 0) return;
     const spec = MOVES[move];
     p.cooldown = spec.cooldown;
-    p.attack = { kind: spec.kind, t: 0, dur: spec.cooldown * 0.8, spec, dir: p.dir };
+    p.attack = { kind: spec.kind, t: 0, dur: spec.cooldown * 0.85, spec, dir: p.dir };
+    state.freeze = Math.max(state.freeze, 0.04);
+    state.ripples.push({ x: p.x, dir: p.dir, kind: spec.kind, t: 0, dur: spec.kind === 'tabla' ? 0.75 : 0.6 });
 
     const freq = HIJAZ[state.notes % HIJAZ.length];
     playNote(spec.kind, freq, spec.kind === 'tabla' ? 1.2 : 1);
@@ -330,6 +336,7 @@
       if (!inRange) continue;
       enemy.hp -= spec.damage;
       enemy.hit = 0.25;
+      enemy.recoil = 0.25;
       enemy.x += (spec.around ? Math.sign(enemy.x - p.x) || 1 : p.dir) * (spec.arc ? 26 : 12) * SC;
       hits++;
       for (let i = 0; i < 5; i++) {
@@ -341,11 +348,15 @@
       }
       if (enemy.hp <= 0) {
         enemy.dead = true;
+        enemy.deathT = 0.55;
         state.score += enemy.kind === 'big' ? 15 : 10;
         state.flash = 0.12;
       }
     }
-    if (hits) state.shake = Math.min(10, state.shake + 4);
+    if (hits) {
+      state.shake = Math.min(10, state.shake + 4);
+      state.freeze = Math.max(state.freeze, 0.075);
+    }
 
     if (state.melody.length >= 7) tarab();
     updateHud();
@@ -356,6 +367,8 @@
     state.notes = 0;
     state.flash = 0.35;
     state.shake = 14;
+    state.freeze = 0.14;
+    state.ripples.push({ x: state.player.x, dir: 1, kind: 'tabla', t: 0, dur: 1 });
     playNote('tabla', 130, 1.6);
     for (const enemy of state.enemies) {
       if (enemy.dead) continue;
@@ -365,6 +378,7 @@
       enemy.hit = 0.3;
       if (enemy.hp <= 0) {
         enemy.dead = true;
+        enemy.deathT = 0.55;
         state.score += 20;
       }
     }
@@ -389,6 +403,11 @@
     p.bob += dt * 6;
     state.shake = Math.max(0, state.shake - dt * 26);
     state.flash = Math.max(0, state.flash - dt);
+    state.freeze = Math.max(0, (state.freeze || 0) - dt);
+    p.hurt = Math.max(0, (p.hurt || 0) - dt);
+    p.walkPhase = (p.walkPhase || 0) + dt * 9 * (0.25 + (p.moveAmt || 0));
+    for (const r of state.ripples) r.t += dt;
+    state.ripples = state.ripples.filter((r) => r.t < r.dur);
 
     if (p.attack) {
       p.attack.t += dt;
@@ -403,7 +422,10 @@
     }
 
     for (const enemy of state.enemies) {
-      if (enemy.dead) continue;
+      if (enemy.dead) {
+        enemy.deathT = Math.max(0, (enemy.deathT || 0) - dt);
+        continue;
+      }
       enemy.hit = Math.max(0, enemy.hit - dt);
       enemy.phase += dt * 7;
       const toward = Math.sign(p.x - enemy.x) || 1;
@@ -411,14 +433,15 @@
       if (Math.abs(enemy.x - p.x) < 26 * SC && p.invuln <= 0) {
         state.hp -= 1;
         p.invuln = 1.1;
+        p.hurt = 0.32;
         state.shake = 10;
+        state.freeze = Math.max(state.freeze, 0.08);
         enemy.x -= toward * 46 * SC;
         updateHud();
         if (state.hp <= 0) gameOver();
       }
     }
-    state.enemies = state.enemies.filter((e) => !e.dead || e.hit > -1);
-    state.enemies = state.enemies.filter((e) => !e.dead);
+    state.enemies = state.enemies.filter((e) => !e.dead || (e.deathT || 0) > 0);
 
     for (const spark of state.sparks) {
       spark.life -= dt;
@@ -533,206 +556,514 @@
     ctx.fillRect(0, groundY, W, Math.max(5, 6 * SC));
   }
 
-  function drawPlayer() {
-    const p = state.player;
-    const bob = Math.sin(p.bob) * 1.6 * SC;
-    const x = p.x;
-    const y = groundY + bob;
-    const facing = p.dir;
+  /* ------------------------------------------- خط الإيد: أدوات الرسم --- */
 
-    // ظل
-    ctx.save();
-    ctx.globalAlpha = 0.16;
-    ctx.fillStyle = INK;
-    ctx.beginPath();
-    ctx.ellipse(x, groundY + 3, 30 * SC, 8 * SC, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  let boil = [];
+  function newBoil() { boil = Array.from({ length: 160 }, () => Math.random() * 2 - 1); }
+  newBoil();
+  let boilT = 0;
+  const wob = (i, amp) => boil[(i * 13) % boil.length] * amp;
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const clamp01 = (k) => (k < 0 ? 0 : k > 1 ? 1 : k);
+  const easeOut = (k) => 1 - (1 - k) * (1 - k);
+  const easeIn = (k) => k * k;
 
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(facing * SC * 1.5, SC * 1.5);
-
-    // رجلين
-    ctx.fillStyle = INK;
-    ctx.fillRect(-9, -14, 7, 14);
-    ctx.fillRect(2, -14, 7, 14);
-    // جلابية
+  function inkPoly(pts, opt = {}) {
+    const { close = true, jit = 0.9, paper = 2.8, fill = INK, smooth = false } = opt;
+    const n = pts.length;
+    if (n < 2) return;
     ctx.beginPath();
-    ctx.moveTo(-16, -6);
-    ctx.quadraticCurveTo(-15, -26, -11, -45);
-    ctx.lineTo(11, -45);
-    ctx.quadraticCurveTo(15, -26, 16, -6);
-    ctx.closePath();
-    ctx.fill();
-    // دراع ماسك العود
-    ctx.beginPath();
-    ctx.moveTo(6, -42);
-    ctx.lineTo(18, -34);
-    ctx.lineTo(18, -28);
-    ctx.lineTo(6, -34);
-    ctx.closePath();
-    ctx.fill();
-    // حد ورقي حوالين الجسم
-    ctx.strokeStyle = PAPER;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-16, -6);
-    ctx.quadraticCurveTo(-15, -26, -11, -45);
-    ctx.lineTo(11, -45);
-    ctx.quadraticCurveTo(15, -26, 16, -6);
-    ctx.closePath();
-    ctx.stroke();
-    // رقبة بفاصل ورقي
-    ctx.fillStyle = PAPER;
-    ctx.fillRect(-4, -49, 8, 5);
-    // راس
-    ctx.fillStyle = INK;
-    ctx.beginPath();
-    ctx.arc(0, -57, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // طربوش
-    ctx.fillStyle = RED;
-    ctx.beginPath();
-    ctx.moveTo(-7.5, -63);
-    ctx.lineTo(7.5, -63);
-    ctx.lineTo(9.5, -79);
-    ctx.lineTo(-9.5, -79);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // شرابة
-    ctx.fillStyle = GOLD;
-    ctx.beginPath();
-    ctx.moveTo(9, -78);
-    ctx.quadraticCurveTo(17, -76, 14, -65);
-    ctx.lineTo(11, -66);
-    ctx.quadraticCurveTo(13, -73, 8, -74);
-    ctx.closePath();
-    ctx.fill();
-
-    // العود في إيده
-    ctx.fillStyle = GOLD;
-    ctx.beginPath();
-    ctx.ellipse(17, -28, 11, 14, 0.35, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(22, -39);
-    ctx.lineTo(34, -56);
-    ctx.stroke();
-    ctx.fillStyle = INK;
-    ctx.beginPath();
-    ctx.arc(17, -28, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = PAPER;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(19, -35);
-    ctx.lineTo(26, -44);
-    ctx.stroke();
-
-    ctx.restore();
-
-    // أثر الضربة
-    if (p.attack) {
-      const a = p.attack;
-      const k = 1 - a.t / a.dur;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, k);
-      ctx.translate(x, groundY - 34 * SC);
-      if (a.kind === 'oud') {
-        ctx.strokeStyle = RED;
-        ctx.lineWidth = 10;
-        ctx.beginPath();
-        ctx.arc(0, 0, a.spec.reach * SC * 0.75, -0.9 * p.dir, 0.9 * p.dir, p.dir < 0);
-        ctx.stroke();
-      } else if (a.kind === 'ney') {
-        ctx.strokeStyle = GOLD;
-        ctx.lineWidth = 7;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(a.spec.reach * SC * p.dir, -6);
-        ctx.stroke();
-      } else {
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.ellipse(0, 26 * SC, a.spec.reach * SC * (1.1 - k * 0.4), 14 * SC, 0, 0, Math.PI * 2);
-        ctx.stroke();
+    if (smooth && n > 2) {
+      const first = pts[0];
+      ctx.moveTo(first[0] + wob(0, jit), first[1] + wob(1, jit));
+      const end = close ? n : n - 1;
+      for (let i = 1; i <= end; i++) {
+        const a = pts[(i - 1) % n];
+        const b = pts[i % n];
+        const mx = (a[0] + b[0]) / 2 + wob(i * 2, jit * 0.8);
+        const my = (a[1] + b[1]) / 2 + wob(i * 2 + 1, jit * 0.8);
+        ctx.quadraticCurveTo(a[0] + wob(i * 3, jit * 0.35), a[1] + wob(i * 3 + 1, jit * 0.35), mx, my);
       }
-      ctx.restore();
+      if (close) ctx.closePath();
+    } else {
+      for (let i = 0; i < n; i++) {
+        const x = pts[i][0] + wob(i * 2, jit);
+        const y = pts[i][1] + wob(i * 2 + 1, jit);
+        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      }
+      if (close) ctx.closePath();
+    }
+    if (paper) {
+      ctx.strokeStyle = PAPER;
+      ctx.lineWidth = paper;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
     }
   }
 
-  function drawEnemy(enemy) {
-    const x = enemy.x;
-    const scale = (enemy.kind === 'big' ? 1.28 : 1) * SC;
-    const bob = Math.sin(enemy.phase) * 2 * SC;
-    const y = groundY + bob;
+  // دراع/رجل/عصاية: خط تخين بنهايات مدورة وحواليه حد ورقي
+  function tube(pts, w, opt = {}) {
+    const paper = opt.paper ?? 4;
+    const fill = opt.fill ?? INK;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const trace = () => {
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const x = p[0] + wob(i * 4, 0.5);
+        const y = p[1] + wob(i * 4 + 1, 0.5);
+        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      });
+    };
+    if (paper) {
+      ctx.strokeStyle = PAPER;
+      ctx.lineWidth = w + paper;
+      trace();
+      ctx.stroke();
+    }
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = w;
+    trace();
+    ctx.stroke();
+  }
+
+  function paperLine(pts, w = 1.4, a = 0.32) {
+    ctx.strokeStyle = PAPER;
+    ctx.globalAlpha = a;
+    ctx.lineWidth = w;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  function goldRim(x, y, r, a = 0.7, from = -2.4, to = -0.5) {
+    ctx.strokeStyle = GOLD;
+    ctx.globalAlpha = a;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, r, from, to);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------------------------------------------------- شكل اللاعب --- */
+
+  const REST_ARM = { oud: 0.6, ney: 0.3, tabla: 0.5 };
+  const WIND_ARM = { oud: -1.95, ney: -0.5, tabla: -2.65 };
+  const HIT_ARM = { oud: 1.4, ney: 1.22, tabla: 1.5 };
+
+  const BODY = { hem: -26, waist: -50, shoulder: -74, neck: -80, headY: -92 };
+
+  function drawPlayer() {
+    const p = state.player;
+    const t = state.t;
+    const a = p.attack;
+    const prog = a ? clamp01(a.t / a.dur) : 0;
+    const kind = a ? a.kind : null;
+
+    const windK = a ? easeOut(clamp01(prog / 0.32)) : 0;
+    const swingK = a ? easeIn(clamp01((prog - 0.32) / 0.17)) : 0;
+    const settleK = a ? easeOut(clamp01((prog - 0.52) / 0.48)) : 0;
+
+    const breathe = Math.sin(t * 2.1);
+    const walkK = p.moveAmt || 0;
+    const phase = p.walkPhase || 0;
+    const step = Math.sin(phase);
+    const bounce = walkK * Math.abs(step) * 2.4;
+    const hurtK = clamp01((p.hurt || 0) / 0.32);
+
+    let armA = REST_ARM[kind] ?? 0.5;
+    if (a) {
+      armA = lerp(REST_ARM[kind], WIND_ARM[kind], windK);
+      armA = lerp(armA, HIT_ARM[kind], swingK);
+      armA = lerp(armA, REST_ARM[kind], settleK * 0.9);
+    }
+    armA += walkK * step * 0.1 + breathe * 0.02;
+
+    const lean =
+      0.03 + breathe * 0.012 - windK * 0.16 + swingK * 0.34 - settleK * 0.2 + walkK * 0.12 - hurtK * 0.32;
+
+    const x = p.x;
+    const y = groundY + bounce * SC;
 
     ctx.save();
-    ctx.globalAlpha = 0.16;
+    ctx.globalAlpha = 0.13;
     ctx.fillStyle = INK;
     ctx.beginPath();
-    ctx.ellipse(x, groundY + 3, 21 * scale, 6 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, groundY + 3 * SC, 34 * SC, 8 * SC, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     ctx.save();
     ctx.translate(x, y);
-    ctx.scale(scale, scale);
-    ctx.fillStyle = enemy.hit > 0 ? RED : INK;
+    ctx.scale(p.dir * SC * 1.55, SC * 1.55);
 
     // رجلين
-    ctx.fillRect(-9, -16, 6, 16);
-    ctx.fillRect(3, -16, 6, 16);
-    // جسم محدّب
-    ctx.beginPath();
-    ctx.ellipse(0, -30, 14, 18, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = PAPER;
-    ctx.lineWidth = 2.6;
-    ctx.stroke();
-    // درويش مدبب
-    ctx.beginPath();
-    ctx.moveTo(-13, -38);
-    ctx.lineTo(0, -64);
-    ctx.lineTo(13, -38);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // قرون
-    ctx.beginPath();
-    ctx.moveTo(-12, -44);
-    ctx.lineTo(-22, -56);
-    ctx.lineTo(-10, -52);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(12, -44);
-    ctx.lineTo(22, -56);
-    ctx.lineTo(10, -52);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    const legSwing = walkK * step * 10;
+    tube([[-7, -26], [-8 + legSwing * 0.4, -14], [-9 + legSwing, -3]], 9, { paper: 4 });
+    tube([[7, -26], [8 - legSwing * 0.4, -14], [9 - legSwing, -3]], 9, { paper: 4 });
+    inkPoly([[-15 - legSwing * 0.7, -3], [-5 - legSwing * 0.7, -4], [-5 - legSwing * 0.7, 1], [-16 - legSwing * 0.7, 1.5]], { jit: 0.4, paper: 2.2 });
+    inkPoly([[4 + legSwing * 0.7, -4], [14 + legSwing * 0.7, -3], [15 + legSwing * 0.7, 1.5], [4 + legSwing * 0.7, 1]], { jit: 0.4, paper: 2.2 });
 
-    // عين
+    ctx.save();
+    ctx.rotate(lean);
+
+    // دراع خلفية
+    const backAngle = armA - 0.55;
+    const backShoulder = [-12, BODY.shoulder + 8];
+    const backElbow = [backShoulder[0] + Math.sin(backAngle) * 16, backShoulder[1] + Math.cos(backAngle) * 16];
+    const backHand = [backElbow[0] + Math.sin(backAngle + 0.5) * 15, backElbow[1] + Math.cos(backAngle + 0.5) * 15];
+    tube([backShoulder, backElbow, backHand], 8.5, { paper: 4 });
+
+    // الجلابية
+    const hemSwing = walkK * step * 5 + breathe * 1.2;
+    const sw = 15.5;
+    inkPoly(
+      [
+        [-sw, BODY.shoulder + 8],
+        [-sw - 1.5, BODY.waist],
+        [-sw - 2.5, BODY.hem + 8],
+        [-19 + hemSwing, BODY.hem],
+        [-8 + hemSwing * 0.6, BODY.hem + 2],
+        [4 + hemSwing * 0.6, BODY.hem + 2],
+        [20 + hemSwing, BODY.hem],
+        [sw + 2.5, BODY.hem + 8],
+        [sw + 1.5, BODY.waist],
+        [sw, BODY.shoulder + 8],
+        [9, BODY.shoulder - 2],
+        [-9, BODY.shoulder - 2],
+      ],
+      { smooth: true, jit: 1.2, paper: 3.6 },
+    );
+
+    ctx.globalAlpha = 0.13;
+    for (let i = 0; i < 5; i++) {
+      ctx.strokeStyle = PAPER;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      const yy = BODY.waist - 14 + i * 8;
+      ctx.moveTo(-10 + wob(i, 3), yy);
+      ctx.lineTo(2 + wob(i + 4, 4), yy + 3);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    paperLine([[-12, BODY.waist + 3], [-14, BODY.hem + 7]], 1.3, 0.28);
+    paperLine([[1, BODY.waist + 4], [4 + hemSwing, BODY.hem + 7]], 1.3, 0.28);
+    paperLine([[9, BODY.waist + 3], [14 + hemSwing, BODY.hem + 8]], 1.3, 0.24);
+    // حزام
+    inkPoly([[-16, BODY.waist - 1], [16, BODY.waist - 1], [16, BODY.waist + 5], [-16, BODY.waist + 5]], { jit: 0.5, paper: 0, fill: RED });
+    inkPoly([[-4, BODY.waist + 1], [5, BODY.waist + 1], [5, BODY.waist + 4], [-4, BODY.waist + 4]], { jit: 0.3, paper: 0, fill: GOLD });
+    // شال على الكتف
+    inkPoly([[sw - 1, BODY.shoulder + 7], [sw + 3, BODY.shoulder + 9], [4, BODY.waist - 3], [0, BODY.waist - 5]], { jit: 0.7, paper: 0, fill: RED });
+
+    // رقبة وراس
+    inkPoly([[-5.5, BODY.shoulder - 2], [5.5, BODY.shoulder - 2], [5.5, BODY.neck - 3], [-5.5, BODY.neck - 3]], { jit: 0.3, paper: 0 });
+
+    const headTilt = -lean * 0.4 + (kind === 'ney' ? -windK * 0.1 + swingK * 0.12 : 0) + breathe * 0.015;
+    ctx.save();
+    ctx.translate(0, BODY.neck);
+    ctx.rotate(headTilt);
+    const hy = BODY.headY - BODY.neck + breathe * 0.4;
+
+    inkPoly(
+      [
+        [-9.5, hy - 9],
+        [-11, hy - 1],
+        [-8, hy + 7],
+        [-1, hy + 11],
+        [6, hy + 10],
+        [10.5, hy + 3],
+        [10.5, hy - 5],
+        [6, hy - 10.5],
+        [-2, hy - 11.5],
+      ],
+      { smooth: true, jit: 0.7, paper: 3.2 },
+    );
+    // منخير
+    inkPoly([[9, hy + 1], [13.5, hy + 3.4], [9.5, hy + 5]], { jit: 0.4, paper: 0 });
+    // عين ورقية
+    ctx.fillStyle = PAPER;
+    ctx.beginPath();
+    ctx.ellipse(4.5, hy - 1.5, 2.4, 1.5, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    goldRim(-1, hy - 1, 12.5, 0.45, -2.7, -1.6);
+
+    // طربوش: مخروط مقطوع مباشرة على الراس
+    inkPoly([[-9.5, hy - 10], [9.5, hy - 10], [8, hy - 19], [-8, hy - 19]], { jit: 0.5, paper: 3, fill: RED });
+    inkPoly([[-10, hy - 9], [10, hy - 9], [10, hy - 11.5], [-10, hy - 11.5]], { jit: 0.3, paper: 2.2, fill: INK });
+    inkPoly([[-8, hy - 19], [8, hy - 19], [7.4, hy - 20.6], [-7.4, hy - 20.6]], { jit: 0.3, paper: 2.2, fill: INK });
+    // شرابة من ورا
+    const tassel = Math.sin(t * 3.2 + 1) * 2;
     ctx.fillStyle = GOLD;
     ctx.beginPath();
-    ctx.arc(enemy.dir > 0 ? 5 : -5, -33, 3.6, 0, Math.PI * 2);
+    ctx.moveTo(-8, hy - 20);
+    ctx.quadraticCurveTo(-19 + tassel, hy - 18, -15 + tassel, hy - 5);
+    ctx.lineTo(-11 + tassel, hy - 6);
+    ctx.quadraticCurveTo(-13 + tassel, hy - 15, -6.5, hy - 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // دراع قدامية
+    const shoulder = [12, BODY.shoulder + 9];
+    const bend = 0.55 + (a ? windK * 0.5 - swingK * 0.4 : 0);
+    const elbow = [shoulder[0] + Math.sin(armA) * 16, shoulder[1] + Math.cos(armA) * 16];
+    const hand = [elbow[0] + Math.sin(armA + bend) * 15, elbow[1] + Math.cos(armA + bend) * 15];
+    tube([shoulder, elbow, hand], 9, { paper: 4 });
+    // كف
+    inkPoly(
+      [
+        [hand[0] - 3.6, hand[1] - 3.8],
+        [hand[0] + 3.8, hand[1] - 4],
+        [hand[0] + 4.6, hand[1] + 2.8],
+        [hand[0] - 3, hand[1] + 3.2],
+      ],
+      { jit: 0.4, paper: 2.6 },
+    );
+
+    // الآلة فوق الإيد
+    drawInstrument(kind, hand, armA, t);
+
+    ctx.restore();
+    ctx.restore();
+
+    drawAttackFx(p, prog, windK, swingK, settleK, kind);
+  }
+
+  function drawInstrument(kind, hand, armAngle, t) {
+    ctx.save();
+    if (kind === 'ney') {
+      ctx.translate(hand[0], hand[1]);
+      ctx.rotate(armAngle + 1.05);
+      tube([[-6, 0], [30, 0], [62, 0]], 6.5, { paper: 3, fill: GOLD });
+      ctx.fillStyle = INK;
+      for (let i = 0; i < 5; i++) {
+        ctx.beginPath();
+        ctx.arc(16 + i * 9, 0, 1.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+    if (kind === 'tabla') {
+      ctx.translate(hand[0], hand[1] + 6);
+      inkPoly([[-18, -6], [18, -6], [20, 8], [-20, 8]], { jit: 0.6, paper: 3.2, fill: GOLD });
+      inkPoly([[-18, -6], [18, -6], [16, -12], [-16, -12]], { jit: 0.5, paper: 2.8, fill: INK });
+      paperLine([[-13, 1], [0, 5], [13, 1]], 1.3, 0.45);
+      ctx.restore();
+      return;
+    }
+    // عود: الرقبة في الإيد والبطن قدام
+    ctx.translate(hand[0], hand[1]);
+    ctx.rotate(armAngle * 0.8 - 1.15);
+    tube([[-1.5, -34], [-1.5, -12], [-1.5, 8]], 3.8, { paper: 2.2, fill: INK });
+    inkPoly([[-5, -34], [2, -34], [2, -30], [-5, -30]], { jit: 0.3, paper: 2, fill: GOLD });
+    inkPoly(
+      [
+        [-9, 4],
+        [-10.5, -4],
+        [-6, -10],
+        [2, -11],
+        [8, -5],
+        [9, 3],
+        [3, 8],
+        [-3, 8],
+      ],
+      { smooth: true, jit: 0.6, paper: 2.8, fill: GOLD },
+    );
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(-1.5, -3, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    paperLine([[-7, -3], [-5, 9]], 0.8, 0.5);
+    paperLine([[-1.5, -1], [0, 9]], 0.8, 0.5);
+    paperLine([[4, 0], [6, 8]], 0.8, 0.5);
+    ctx.restore();
+  }
+
+  function drawAttackFx(p, prog, windK, swingK, settleK, kind) {
+    if (!kind) return;
+    const live = prog > 0.3 && prog < 0.74;
+    const k = clamp01((prog - 0.3) / 0.44);
+
+    ctx.save();
+    ctx.translate(p.x, groundY);
+    ctx.scale(p.dir * SC * 1.55, SC * 1.55);
+
+    if (kind === 'oud') {
+      ctx.globalAlpha = live ? 0.9 : 0.4 * windK;
+      const spread = lerp(0.2, 1.05, easeOut(k));
+      for (let i = 0; i < 3; i++) {
+        ctx.strokeStyle = i === 2 ? GOLD : INK;
+        ctx.lineWidth = 8 - i * 2.4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(-2, -62, 30 + i * 10, -0.2 - spread * 0.4, 0.6 + spread * 0.7);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else if (kind === 'ney' && live) {
+      ctx.globalAlpha = 0.85;
+      for (let i = 0; i < 4; i++) {
+        const off = i * 14 + k * 46;
+        ctx.strokeStyle = i % 2 ? GOLD : INK;
+        ctx.lineWidth = 3 - i * 0.4;
+        ctx.beginPath();
+        ctx.moveTo(24 + off, -66 - i * 3);
+        ctx.quadraticCurveTo(38 + off, -80 - i * 6, 24 + off, -92 - i * 7);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else if (kind === 'tabla' && live) {
+      ctx.globalAlpha = 0.8;
+      for (let i = 0; i < 3; i++) {
+        const r = 22 + i * 20 + k * 80;
+        ctx.strokeStyle = i === 1 ? GOLD : INK;
+        ctx.lineWidth = 4 - i;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r, r * 0.26, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+
+  function drawRipples() {
+    for (const r of state.ripples) {
+      const k = clamp01(r.t / r.dur);
+      const grow = easeOut(k);
+      ctx.save();
+      ctx.globalAlpha = (1 - k) * 0.75;
+      ctx.translate(r.x, groundY);
+      ctx.scale(r.dir * SC * 1.55, SC * 1.55);
+      ctx.strokeStyle = r.kind === 'tabla' ? INK : GOLD;
+      ctx.lineWidth = 2.6;
+      if (r.kind === 'ney') {
+        for (let i = 0; i < 3; i++) {
+          const yy = -70 - grow * 64 - i * 12;
+          ctx.beginPath();
+          ctx.moveTo(16 + grow * 58, yy);
+          ctx.quadraticCurveTo(34 + grow * 72, yy - 10, 22 + grow * 64, yy - 22);
+          ctx.stroke();
+        }
+      } else if (r.kind === 'tabla') {
+        for (let i = 0; i < 2; i++) {
+          const rad = 20 + grow * 100 + i * 24;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rad, rad * 0.28, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else {
+        for (let i = 0; i < 2; i++) {
+          ctx.beginPath();
+          ctx.arc(-2, -64, 26 + grow * 76 + i * 18, -0.8, 0.5);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /* ------------------------------------------------------ الأعداء --- */
+
+  function drawEnemy(enemy) {
+    const x = enemy.x;
+    const scale = (enemy.kind === 'big' ? 1.32 : 1) * SC * 1.5;
+    const phase = enemy.phase || 0;
+    const dead = enemy.dead;
+    const deathK = dead ? 1 - clamp01((enemy.deathT || 0) / 0.55) : 0;
+    const hitK = clamp01((enemy.hit || 0) / 0.25);
+    const walk = Math.sin(phase * 1.3);
+    const bounce = Math.abs(walk) * 2;
+
+    ctx.save();
+    ctx.globalAlpha = dead ? 1 - deathK * 0.9 : 1;
+    ctx.save();
+    ctx.globalAlpha = (dead ? 1 - deathK : 1) * 0.13;
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.ellipse(x, groundY + 3 * SC, 24 * scale, 6 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.translate(x, groundY + bounce * scale);
+    ctx.scale(enemy.dir * scale, scale);
+    ctx.rotate(-hitK * 0.2 + deathK * 1.3);
+
+    const ink = enemy.hit > 0 ? RED : INK;
+
+    tube([[-6, -24], [-9 + walk * 3, -13], [-10 + walk * 8, -2]], 9, { paper: 4, fill: ink });
+    tube([[6, -24], [9 - walk * 3, -13], [10 - walk * 8, -2]], 9, { paper: 4, fill: ink });
+
+    inkPoly(
+      [
+        [-12, -52],
+        [-10, -66],
+        [-3, -73],
+        [6, -72],
+        [12, -63],
+        [11, -50],
+        [15 + walk * 2, -20],
+        [17 + walk * 2, -2],
+        [-17 + walk * 2, -2],
+        [-15 + walk * 2, -20],
+      ],
+      { smooth: true, jit: 1.3, paper: 3.4, fill: ink },
+    );
+    paperLine([[-8, -46], [-11 + walk, -8]], 1.3, 0.28);
+    paperLine([[3, -44], [6 + walk, -8]], 1.3, 0.24);
+
+    const armSwing = walk * 5;
+    tube([[10, -56], [14, -46], [17, -38 + armSwing]], 8, { paper: 4, fill: ink });
+    ctx.save();
+    ctx.translate(17, -38 + armSwing);
+    ctx.rotate(-0.3 + walk * 0.06 + hitK * 0.5);
+    tube([[0, -40], [0, 26]], 4.5, { paper: 2.6, fill: ink });
+    inkPoly([[0, -50], [6, -39], [-6, -39]], { jit: 0.5, paper: 2.4, fill: ink });
+    ctx.restore();
+
+    inkPoly(
+      [
+        [-12, -58],
+        [-11, -70],
+        [-2, -79],
+        [8, -72],
+        [12, -62],
+        [8, -54],
+        [-2, -51],
+      ],
+      { smooth: true, jit: 0.9, paper: 3.2, fill: ink },
+    );
+    ctx.fillStyle = GOLD;
+    ctx.beginPath();
+    ctx.ellipse(5, -63, 3, 2.2, 0.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // شرايط الضربة
     if (enemy.hit > 0) {
-      ctx.strokeStyle = PAPER;
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = GOLD;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(0, -34, 20, -0.7, 0.7);
+      ctx.arc(0, -56, 26, -0.9, 0.5);
       ctx.stroke();
+    }
+    if (dead) {
+      ctx.globalAlpha = (1 - deathK) * 0.55;
+      ctx.fillStyle = INK;
+      for (let i = 0; i < 5; i++) {
+        const a = wob(i * 3, 3);
+        ctx.beginPath();
+        ctx.arc(-22 + i * 11 + a, -3 + a, 3 + Math.abs(a), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
     }
     ctx.restore();
   }
@@ -752,6 +1083,7 @@
 
     for (const enemy of state.enemies) drawEnemy(enemy);
     drawPlayer();
+    drawRipples();
 
     for (const spark of state.sparks) {
       ctx.globalAlpha = Math.max(0, spark.life);
@@ -829,6 +1161,7 @@
 
   /* --------------------------------------------------------------- حلقة --- */
 
+  const DEMO = new URLSearchParams(location.search).has('demo');
   let last = 0;
   function frame(now) {
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016);
@@ -839,12 +1172,39 @@
       if (move) {
         p.x = Math.max(40 * SC, Math.min(W - 40 * SC, p.x + move * 320 * SC * dt));
         p.dir = move;
+        p.moveAmt = Math.min(1, (p.moveAmt || 0) + dt * 7);
+      } else {
+        p.moveAmt = Math.max(0, (p.moveAmt || 0) - dt * 6);
       }
     }
-    update(dt);
+    boilT += dt;
+    if (boilT > 0.11) {
+      boilT = 0;
+      newBoil();
+    }
+    if (DEMO && state.running) {
+      if (!p.attack && p.cooldown <= 0) strike(1 + (Math.floor(state.t / 0.7) % 3));
+      if (state.enemies.length < 3) state.spawnAt = Math.min(state.spawnAt, 0.2);
+    }
+    const step = state.freeze > 0 ? dt * 0.22 : dt;
+    update(step);
     render();
     if (location.search.includes('debug')) document.title = `t=${state.t.toFixed(1)} enemies=${state.enemies.length} spawn=${state.spawnAt.toFixed(1)} run=${state.running}`;
     requestAnimationFrame(frame);
+  }
+
+  const poseParam = Number(new URLSearchParams(location.search).get('pose') || 0);
+  if (poseParam) {
+    reset();
+    for (let i = 0; i < poseParam; i++) {
+      const p = state.player;
+      if (!p.attack && p.cooldown <= 0) strike(1 + (Math.floor(i / 40) % 3));
+      update(1 / 60);
+    }
+    state.running = false;
+    render();
+    resize();
+    render();
   }
 
   resize();
