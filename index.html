@@ -260,7 +260,7 @@
     canvas.style.height = `${H}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     groundY = Math.round(H * (H > W * 1.35 ? 0.63 : 0.68));
-    SC = Math.max(1, Math.min(1.8, Math.min(H / 500, W / 460)));
+    SC = Math.max(1, Math.min(2.2, Math.min(H / 430, W / 380)));
     if (!state.player.x) state.player.x = W / 2;
   }
 
@@ -1071,12 +1071,14 @@
         [6, -88],
         [10, -79],
         [9, -68],
-        [13 + walk * 2, -34],
-        [15 + walk * 2, -3],
-        [5 + walk * 2, -8],
-        [-4 + walk * 2, -3],
-        [-13 + walk * 2, -6],
-        [-13 + walk * 2, -34],
+        [12 + walk * 2, -34],
+        [11 + walk * 2, -2],
+        [6 + walk * 2, -7],
+        [3 + walk * 2, -1],
+        [-2 + walk * 2, -6],
+        [-6 + walk * 2, -1],
+        [-11 + walk * 2, -6],
+        [-11 + walk * 2, -34],
       ],
       { smooth: false, jit: 1.0, paper: 3.4, fill: ink },
     );
@@ -1087,9 +1089,9 @@
     tube([[9, -74], [14, -58], [17, -46 + armSwing]], 7.5, { paper: 4, fill: ink });
     ctx.save();
     ctx.translate(17, -46 + armSwing);
-    ctx.rotate(-0.28 + walk * 0.06 + hitK * 0.5);
-    tube([[0, -52], [0, 34]], 4.2, { paper: 2.6, fill: ink });
-    inkPoly([[0, -64], [7, -50], [-7, -50]], { jit: 0.5, paper: 2.4, fill: ink });
+    ctx.rotate(-0.12 + walk * 0.05 + hitK * 0.5);
+    tube([[0, -44], [0, 34]], 4.2, { paper: 2.6, fill: ink });
+    inkPoly([[0, -56], [6.5, -43], [-6.5, -43]], { jit: 0.5, paper: 2.4, fill: ink });
     ctx.restore();
 
     inkPoly(
@@ -1301,6 +1303,8 @@
 
   // ?auto=1 يبدأ اللعب على طول (للتجربة والصور)
   if (new URLSearchParams(location.search).has('auto')) {
+    const intro = document.getElementById('intro');
+    if (intro) intro.hidden = true;
     reset();
     const steps = Number(new URLSearchParams(location.search).get('auto')) || 180;
     const sim = new URLSearchParams(location.search).has('sim');
