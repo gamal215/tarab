@@ -130,6 +130,7 @@
   // لوحة البوستر: أصفر وأخضر زيتي وأسود
   const PAPER = '#e5b83e';
   const INK = '#141308';
+  const CLOTH = '#272112'; // درجة تانية من الحبر لثنية القماش
   const RED = '#4e4f26';
   const GOLD = '#f2ce56';
 
@@ -791,6 +792,31 @@
       { smooth: true, jit: 1.2, paper: 3.6 },
     );
 
+    // ثنية القماش: درجة حبر تانية على الناحية المضيئة + هاتشنج
+    ctx.globalAlpha = 0.8;
+    inkPoly(
+      [
+        [sw - 2, BODY.shoulder + 10],
+        [sw - 4, BODY.waist + 2],
+        [sw - 6 + hemSwing * 0.5, BODY.hem + 6],
+        [7 + hemSwing * 0.5, BODY.hem + 5],
+        [9, BODY.waist + 4],
+        [7, BODY.shoulder + 12],
+      ],
+      { smooth: true, jit: 0.9, paper: 0, fill: CLOTH },
+    );
+    ctx.strokeStyle = CLOTH;
+    ctx.globalAlpha = 0.75;
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i < 3; i++) {
+      const yy = BODY.waist - 19 + i * 6;
+      ctx.beginPath();
+      ctx.moveTo(-9 + wob(i, 2), yy);
+      ctx.lineTo(-1 + wob(i + 3, 2), yy + 4);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
     ctx.globalAlpha = 0.13;
     for (let i = 0; i < 5; i++) {
       ctx.strokeStyle = PAPER;
@@ -1081,6 +1107,17 @@
         [-11 + walk * 2, -34],
       ],
       { smooth: false, jit: 1.0, paper: 3.4, fill: ink },
+    );
+    inkPoly(
+      [
+        [10, -80],
+        [10 + walk * 2, -34],
+        [8 + walk * 2, -4],
+        [2 + walk * 2, -5],
+        [3, -40],
+        [4, -78],
+      ],
+      { smooth: false, jit: 0.8, paper: 0, fill: CLOTH },
     );
     paperLine([[-8, -46], [-11 + walk, -8]], 1.3, 0.28);
     paperLine([[3, -44], [6 + walk, -8]], 1.3, 0.24);
