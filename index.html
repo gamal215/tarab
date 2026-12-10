@@ -74,7 +74,9 @@
   .legend b { color: var(--red); }
   .mark {
     position: fixed; z-index: 3; inset-inline-start: 14px; bottom: calc(8px + env(safe-area-inset-bottom));
-    font-size: .62rem; opacity: .55; pointer-events: none; letter-spacing: .5px;
+    font-size: .62rem; opacity: .8; pointer-events: none; letter-spacing: .5px;
+    color: var(--paper, #f3e3a8); background: rgba(20, 20, 14, .72);
+    padding: 2px 7px; border-radius: 999px;
   }
 </style>
 </head>
@@ -1139,11 +1141,13 @@
     const base = H;
     for (let i = 0; i < 26; i++) {
       const x0 = (i / 25) * W + Math.sin(i * 2.1) * 12 * SC;
-      const hh = (26 + ((i * 53) % 34)) * SC;
+      const hh = (14 + ((i * 53) % 22)) * SC;
+      const lean = (i % 3 - 1) * 4 * SC;
       ctx.beginPath();
-      ctx.moveTo(x0 - 7 * SC, base);
-      ctx.quadraticCurveTo(x0 - 3 * SC, base - hh * 0.6, x0 + (i % 3 - 1) * 5 * SC, base - hh);
-      ctx.quadraticCurveTo(x0 + 4 * SC, base - hh * 0.55, x0 + 9 * SC, base);
+      ctx.moveTo(x0 - 8 * SC, base);
+      ctx.quadraticCurveTo(x0 - 4 * SC, base - hh * 0.65, x0 + lean - 2 * SC, base - hh);
+      ctx.quadraticCurveTo(x0 + lean + 2 * SC, base - hh * 1.02, x0 + lean + 2.5 * SC, base - hh * 0.92);
+      ctx.quadraticCurveTo(x0 + 5 * SC, base - hh * 0.55, x0 + 9 * SC, base);
       ctx.closePath();
       ctx.fill();
     }
