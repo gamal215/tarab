@@ -464,7 +464,19 @@
   /* -------------------------------------------------------------- الرسم --- */
 
   function drawBackground() {
-    ctx.fillStyle = PAPER;
+    // الشمس قاعدة على خط الأرض في النص: النور كله طالع منها
+    const R = Math.min(W * 0.24, H * 0.19);
+    const sunX = W * 0.5;
+    const sunY = groundY - R * 1.1;
+
+    // السما: نور بيتحرق حوالين الشمس ويبرد على الأطراف
+    const sky = ctx.createRadialGradient(sunX, sunY, R * 0.4, sunX, sunY, Math.hypot(W * 0.5, groundY) * 1.05);
+    sky.addColorStop(0, '#fce9a0');
+    sky.addColorStop(0.18, '#f6d873');
+    sky.addColorStop(0.42, '#e9bd45');
+    sky.addColorStop(0.7, '#dca92f');
+    sky.addColorStop(1, '#c8942a');
+    ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, H);
 
     // حبيبات ورقية في السما
@@ -478,18 +490,36 @@
     }
     ctx.globalAlpha = 1;
 
+    // هالة الشمس: ضباب سخن بيلف حوالين القرص
+    const halo = ctx.createRadialGradient(sunX, sunY, R * 0.9, sunX, sunY, R * 3.4);
+    halo.addColorStop(0, 'rgba(255,240,180,.72)');
+    halo.addColorStop(0.32, 'rgba(255,228,142,.34)');
+    halo.addColorStop(1, 'rgba(255,214,120,0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, W, groundY);
+
     // دايرة زيتية حوالين الشمس
-    const R = Math.min(W * 0.24, H * 0.19);
     ctx.strokeStyle = RED;
     ctx.lineWidth = Math.max(2, 3 * SC);
     ctx.beginPath();
-    ctx.arc(W * 0.5, groundY - R * 1.1, R * 1.35, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, R * 1.35, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = RED;
+    // قرص الشمس نفسه: مولّع من قلبه لحد حرفه
+    const disc = ctx.createRadialGradient(sunX - R * 0.2, sunY - R * 0.25, R * 0.1, sunX, sunY, R);
+    disc.addColorStop(0, '#fff8d6');
+    disc.addColorStop(0.45, '#fbe387');
+    disc.addColorStop(0.85, GOLD);
+    disc.addColorStop(1, '#e3ab3a');
+    ctx.fillStyle = disc;
     ctx.beginPath();
-    ctx.arc(W * 0.5, groundY - R * 1.1, R, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, R, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = 'rgba(255,246,206,.85)';
+    ctx.lineWidth = Math.max(1.5, 2.2 * SC);
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, R - 1.5 * SC, 0, Math.PI * 2);
+    ctx.stroke();
 
     // مدينة بعيدة سودا
     ctx.fillStyle = INK;
@@ -566,9 +596,74 @@
     }
     ctx.globalAlpha = 1;
 
-    // الأرض
-    ctx.fillStyle = RED;
+    // الأرض: غرقانة في النور عند الأفق وبعدين بتظلم كل ما تقرب من الكادر
+    const gnd = ctx.createLinearGradient(0, groundY, 0, H);
+    gnd.addColorStop(0, '#93964a');
+    gnd.addColorStop(0.1, '#75773a');
+    gnd.addColorStop(0.42, '#4e4f26');
+    gnd.addColorStop(1, '#20210e');
+    ctx.fillStyle = gnd;
     ctx.fillRect(0, groundY, W, H - groundY);
+
+    // حزمة نور رقيقة على خط الأفق
+    const edge = ctx.createLinearGradient(0, groundY, 0, groundY + 34 * SC);
+    edge.addColorStop(0, 'rgba(255,238,160,.55)');
+    edge.addColorStop(1, 'rgba(255,232,150,0)');
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, groundY, W, 34 * SC);
+
+    // بركة النور اللي الشمس بترميها على الأرض قصادها
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, groundY, W, H - groundY);
+    ctx.clip();
+    const pool = ctx.createRadialGradient(sunX, groundY, 4, sunX, groundY, W * 0.72);
+    pool.addColorStop(0, 'rgba(255,232,150,.34)');
+    pool.addColorStop(0.45, 'rgba(255,226,132,.14)');
+    pool.addColorStop(1, 'rgba(255,226,132,0)');
+    ctx.fillStyle = pool;
+    ctx.fillRect(0, groundY, W, H - groundY);
+    ctx.restore();
+
+    // ظل المدينة والنخل واقع على الأرض قدامهم
+    const cityShade = ctx.createLinearGradient(0, groundY, 0, groundY + 96 * SC);
+    cityShade.addColorStop(0, 'rgba(18,17,6,.46)');
+    cityShade.addColorStop(0.45, 'rgba(18,17,6,.20)');
+    cityShade.addColorStop(1, 'rgba(18,17,6,0)');
+    ctx.fillStyle = cityShade;
+    ctx.fillRect(0, groundY, W, 96 * SC);
+
+    // خطوط الأرض اللي بتجري ناحية الكادر: بتدي عمق للمستوى
+    ctx.strokeStyle = INK;
+    ctx.lineCap = 'round';
+    for (let k = 0; k < 7; k++) {
+      const ky = groundY + (k + 1) * (H - groundY) * 0.075 + k * k * 2.2 * SC;
+      ctx.globalAlpha = 0.13 - k * 0.012;
+      ctx.lineWidth = (1 + k * 0.7) * SC;
+      ctx.beginPath();
+      ctx.moveTo(-10, ky);
+      ctx.quadraticCurveTo(W * 0.5, ky + 5 * SC + k * 1.5 * SC, W + 10, ky - 2 * SC);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // حشيش قدام: أكبر وأغمق كل ما يقرب من الكادر
+    for (let k = 0; k < 16; k++) {
+      const fx = ((k * 61.7) % 100) / 100 * W;
+      const d = 0.18 + ((k * 37) % 100) / 100 * 0.8;
+      const fy = groundY + (H - groundY) * d;
+      const fh = (5 + d * 16) * SC;
+      ctx.strokeStyle = INK;
+      ctx.globalAlpha = 0.30 + d * 0.4;
+      ctx.lineWidth = (1.2 + d * 1.6) * SC;
+      for (let b = -1; b <= 1; b++) {
+        ctx.beginPath();
+        ctx.moveTo(fx + b * 2.5 * SC * d, fy);
+        ctx.quadraticCurveTo(fx + b * 4 * SC * d + 2 * SC, fy - fh * 0.6, fx + b * 6 * SC * d, fy - fh);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
     // حشيش وزهور في النص
     for (let i = 0; i < 70; i++) {
       const gx = ((i * 173.3) % 100) / 100 * W;
@@ -1237,6 +1332,35 @@
     ctx.restore();
   }
 
+  // ظل كل اللي واقف على الأرض، ممتد ناحية الكادر بعيد عن الشمس
+  function castShadow(x, baseW, len, alpha) {
+    const drift = (x - W * 0.5) * 0.34;
+    const tipX = x + drift;
+    const tipY = groundY + len;
+    const g = ctx.createLinearGradient(x, groundY, tipX, tipY);
+    g.addColorStop(0, `rgba(16,15,6,${alpha})`);
+    g.addColorStop(0.55, `rgba(16,15,6,${alpha * 0.55})`);
+    g.addColorStop(1, 'rgba(16,15,6,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x - baseW, groundY - 1);
+    ctx.lineTo(x + baseW, groundY - 1);
+    ctx.quadraticCurveTo(tipX + baseW * 0.55, groundY + len * 0.5, tipX + baseW * 0.16, tipY);
+    ctx.quadraticCurveTo(tipX, tipY + baseW * 0.35, tipX - baseW * 0.16, tipY);
+    ctx.quadraticCurveTo(tipX - baseW * 0.55, groundY + len * 0.5, x - baseW, groundY - 1);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawGroundShadows() {
+    const reach = Math.max(60, (H - groundY) * 0.62);
+    for (const enemy of state.enemies) {
+      const s = (enemy.kind === 'big' ? 1.32 : 1) * SC * 1.5;
+      castShadow(enemy.x, 20 * s, reach * (0.75 + (enemy.kind === 'big' ? 0.2 : 0)), 0.34);
+    }
+    castShadow(state.player.x, 28 * SC * 1.55, reach * 0.95, 0.34);
+  }
+
   function render() {
     ctx.setTransform(Math.min(2, window.devicePixelRatio || 1), 0, 0, Math.min(2, window.devicePixelRatio || 1), 0, 0);
     const shakeX = (Math.random() - 0.5) * state.shake;
@@ -1244,6 +1368,7 @@
     ctx.save();
     ctx.translate(shakeX, shakeY);
     drawBackground();
+    drawGroundShadows();
 
     ctx.save();
     ctx.beginPath();
