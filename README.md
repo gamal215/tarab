@@ -35,4 +35,4 @@ Open `index.html`, or play at <https://gamal215.github.io/tarab/>
 
 ## License
 
-MIT — © جمال أيمن
+جميع الحقوق محفوظة — © جمال أيمن ٢٠٢٦
