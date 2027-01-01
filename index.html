@@ -81,6 +81,24 @@
     color: var(--paper, #f3e3a8); background: rgba(20, 20, 14, .72);
     padding: 2px 7px; border-radius: 999px;
   }
+  .combo {
+    display: inline-flex; align-items: baseline; gap: 4px; font-weight: 800;
+    color: #a8291a; opacity: 0; transform: scale(.7); transition: opacity .14s ease, transform .14s ease;
+  }
+  .combo.on { opacity: 1; transform: scale(1); }
+  .combo b { font-size: 1.3rem; line-height: 1; }
+  .combo i { font-style: normal; font-size: .58rem; opacity: .7; }
+
+  .intro-tune { display: flex; gap: 10px; justify-content: center; margin: 2px 0 14px; }
+  .intro-tune span {
+    min-width: 74px; padding: 11px 8px; border-radius: 14px; border: 3px solid var(--ink);
+    font-weight: 800; font-size: .82rem; opacity: .3; transform: scale(.94);
+    transition: opacity .16s ease, transform .16s ease, background .16s ease;
+  }
+  .intro-tune span.lit { opacity: 1; transform: scale(1.06); background: var(--gold); }
+  .intro-tune[hidden] { display: none; }
+  .intro-skip { font-size: .66rem; opacity: .5; margin-top: 12px; }
+
   /* لينك دكان: يظهر على شاشة البداية ويختفي أول ما اللعب يبدأ */
   body:has(.overlay[hidden]) .dokkan-store,
   body:not(:has(.overlay)) .dokkan-store { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
@@ -94,6 +112,7 @@
   <div class="title"><h1>طرب</h1><span>عود · ناي · طبلة</span></div>
   <div class="stats">
     <span class="hearts" id="hearts">♥♥♥♥♥</span>
+    <span class="combo" id="combo"><b>×٠</b><i>كومبو</i></span>
     <span id="score">٠</span>
   </div>
 </header>
@@ -111,12 +130,12 @@
 <div class="overlay" id="intro">
   <div>
     <h2>طرب</h2>
-    <p>الأعداء بتيجي من الشمال واليمين. اضربهم بالعود أو الناي أو الطبلة، وكل ضربة بتعزف نغمة. سبع نغمات ورا بعض = طرب، واللي حواليك بيتطايروا.</p>
-    <div class="legend">
-      <span><b>عود</b> — مسحة واسعة قصيرة المدى</span>
-      <span><b>ناي</b> — طعنة طويلة وسريعة</span>
-      <span><b>طبلة</b> — ضربة تقيلة حواليك</span>
+    <div class="intro-tune" id="tune">
+      <span data-k="oud">عود</span>
+      <span data-k="ney">ناي</span>
+      <span data-k="tabla">طبلة</span>
     </div>
+    <p id="introLine">كل آلة نغمة. اضرب على النغمة، والنغمات اللي ورا بعض هي الكومبو.</p>
     <button type="button" id="startBtn">ابدأ</button>
   </div>
 <a class="dokkan-store" href="https://gamal215.github.io/games/" target="_blank" rel="noopener" style="position:fixed;bottom:calc(104px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:max-content;font-size:13px;font-weight:700;letter-spacing:.5px;color:#FFEBC0;background:rgba(12,14,8,.82);border:2px solid rgba(255,236,205,.45);border-radius:999px;padding:5px 14px;text-decoration:none;z-index:20;font-family:inherit">← دُكّان</a>
@@ -149,6 +168,8 @@
     running: false,
     t: 0,
     score: 0,
+    combo: 0,
+    comboT: 0,
     hp: 5,
     wave: 1,
     spawnAt: 1.2,
@@ -278,9 +299,11 @@
     state.running = true;
     state.t = 0;
     state.score = 0;
+    state.combo = 0;
+    state.comboT = 0;
     state.hp = 5;
     state.wave = 1;
-    state.spawnAt = 1.0;
+    state.spawnAt = 2.0;
     state.enemies = [];
     state.sparks = [];
     state.notes = 0;
@@ -298,6 +321,12 @@
   function updateHud() {
     document.getElementById('hearts').textContent = '♥'.repeat(Math.max(0, state.hp)) + '♡'.repeat(Math.max(0, 5 - state.hp));
     document.getElementById('score').textContent = String(state.score);
+    const comboEl = document.getElementById('combo');
+    if (comboEl) {
+      const c = state.combo || 0;
+      comboEl.classList.toggle('on', c >= 2);
+      comboEl.firstElementChild.textContent = '×' + c;
+    }
     const strip = document.getElementById('melody');
     if (strip.children.length !== 7) {
       strip.innerHTML = '';
@@ -331,9 +360,8 @@
     state.freeze = Math.max(state.freeze, 0.04);
     state.ripples.push({ x: p.x, dir: p.dir, kind: spec.kind, t: 0, dur: spec.kind === 'tabla' ? 0.75 : 0.6 });
 
-    const freq = HIJAZ[state.notes % HIJAZ.length];
-    playNote(spec.kind, freq, spec.kind === 'tabla' ? 1.2 : 1);
-    state.melody.push(freq);
+    const baseFreq = HIJAZ[state.notes % HIJAZ.length];
+    state.melody.push(baseFreq);
     state.notes++;
     updateHud();
 
@@ -351,6 +379,8 @@
       enemy.recoil = 0.25;
       enemy.x += (spec.around ? Math.sign(enemy.x - p.x) || 1 : p.dir) * (spec.arc ? 26 : 12) * SC;
       hits++;
+      state.combo = Math.min(24, (state.combo || 0) + 1);
+      state.comboT = 2.0;
       for (let i = 0; i < 5; i++) {
         state.sparks.push({
           x: enemy.x, y: groundY - (46 + Math.random() * 30) * SC,
@@ -361,14 +391,16 @@
       if (enemy.hp <= 0) {
         enemy.dead = true;
         enemy.deathT = 0.55;
-        state.score += enemy.kind === 'big' ? 15 : 10;
+        state.score += Math.round((enemy.kind === 'big' ? 15 : 10) * (1 + Math.min(state.combo || 0, 15) * 0.1));
         state.flash = 0.12;
       }
     }
     if (hits) {
-      state.shake = Math.min(10, state.shake + 4);
+      state.shake = Math.min(14, state.shake + 4 + Math.min(state.combo || 0, 10) * 0.5);
       state.freeze = Math.max(state.freeze, 0.075);
     }
+    const semis = Math.min(state.combo || 0, 12);
+    playNote(spec.kind, baseFreq * Math.pow(2, semis / 12), (spec.kind === 'tabla' ? 1.2 : 1) * (1 + Math.min(semis, 10) * 0.03));
 
     if (state.melody.length >= 7) tarab();
     updateHud();
@@ -409,6 +441,10 @@
   function update(dt) {
     if (!state.running) return;
     state.t += dt;
+    if (state.comboT > 0) {
+      state.comboT -= dt;
+      if (state.comboT <= 0) { state.comboT = 0; if (state.combo) { state.combo = 0; updateHud(); } }
+    }
     const p = state.player;
     p.cooldown = Math.max(0, p.cooldown - dt);
     p.invuln = Math.max(0, p.invuln - dt);
@@ -444,6 +480,8 @@
       enemy.x += toward * enemy.speed * dt;
       if (Math.abs(enemy.x - p.x) < 26 * SC && p.invuln <= 0) {
         state.hp -= 1;
+        state.combo = 0;
+        state.comboT = 0;
         p.invuln = 1.1;
         p.hurt = 0.32;
         state.shake = 10;
@@ -1461,6 +1499,41 @@
     ensureAudio();
     reset();
   });
+
+  /* مقدمة: تعليم بلا كلام، تتخطى بلمسة، وتظهر تاني بس بعد غياب طويل */
+  (function () {
+    const KEY = 'tarab.seen';
+    let lastSeen = 0;
+    try { lastSeen = Number(localStorage.getItem(KEY) || 0); } catch (e) {}
+    const fresh = !lastSeen || Date.now() - lastSeen > 6 * 3600 * 1000;
+    const tune = document.getElementById('tune');
+    const line = document.getElementById('introLine');
+    const startBtn = document.getElementById('startBtn');
+    if (!fresh) {
+      if (tune) tune.hidden = true;
+      if (line) line.hidden = true;
+      return;
+    }
+    const chips = tune ? [...tune.children] : [];
+    let i = 0;
+    const tick = setInterval(() => {
+      chips.forEach((c) => c.classList.remove('lit'));
+      if (i < chips.length) { chips[i].classList.add('lit'); i++; }
+      else { clearInterval(tick); if (chips[0]) chips[0].classList.add('lit'); }
+    }, 620);
+    startBtn.addEventListener('click', () => {
+      clearInterval(tick);
+      try { localStorage.setItem(KEY, String(Date.now())); } catch (e) {}
+      ['oud', 'ney', 'tabla'].forEach((kind, n) => {
+        setTimeout(() => { try { playNote(kind, HIJAZ[(n * 2) % HIJAZ.length], 1); } catch (e) {} }, n * 320);
+      });
+    }, { once: true });
+    const overlay = document.getElementById('intro');
+    overlay.addEventListener('pointerdown', (event) => {
+      if (event.target.closest('button')) return;
+      startBtn.click();
+    }, { once: true });
+  })();
 
   window.addEventListener('resize', resize);
 
