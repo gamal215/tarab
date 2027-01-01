@@ -303,7 +303,7 @@
     state.comboT = 0;
     state.hp = 5;
     state.wave = 1;
-    state.spawnAt = 2.0;
+    state.spawnAt = 2.8;
     state.enemies = [];
     state.sparks = [];
     state.notes = 0;
@@ -337,7 +337,8 @@
 
   function spawn() {
     const fromLeft = Math.random() > 0.5;
-    const speed = (42 + Math.min(60, state.wave * 7) + Math.random() * 18) * SC;
+    const grace = state.t < 15 ? 0.6 : 1;
+    const speed = (42 + Math.min(60, state.wave * 7) + Math.random() * 18) * SC * grace;
     state.enemies.push({
       x: fromLeft ? -40 * SC : W + 40 * SC,
       dir: fromLeft ? 1 : -1,
@@ -464,7 +465,7 @@
 
     state.wave = 1 + Math.floor(state.score / 90);
     state.spawnAt -= dt;
-    if (state.spawnAt <= 0 && state.enemies.filter((e) => !e.dead).length < 7) {
+    if (state.spawnAt <= 0 && state.enemies.filter((e) => !e.dead).length < (state.t < 15 ? 3 : 7)) {
       spawn();
       state.spawnAt = Math.max(0.55, 1.9 - state.wave * 0.12);
     }
