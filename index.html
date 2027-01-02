@@ -99,6 +99,25 @@
   .intro-tune[hidden] { display: none; }
   .intro-skip { font-size: .66rem; opacity: .5; margin-top: 12px; }
 
+  /* تدريب أول اللعب: شريحة بتقول الأزرار التلاتة واحدة واحدة */
+  .tut {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    top: calc(72px + env(safe-area-inset-top, 0px));
+    display: flex; align-items: center; gap: 8px;
+    background: rgba(20,19,8,.9); color: var(--gold);
+    border: 2px solid var(--gold); border-radius: 999px;
+    padding: 6px 16px; font-size: .8rem; z-index: 30;
+    font-family: inherit; font-weight: 700; white-space: nowrap; max-width: 92vw;
+  }
+  .tut[hidden] { display: none; }
+  .tut b { font-size: 1rem; }
+  .tut i { font-style: normal; opacity: .6; font-size: .62rem; font-weight: 400; }
+  .wave { font-size: .62rem; opacity: .8; letter-spacing: .5px; white-space: nowrap; }
+  @media (max-width: 390px) {
+    .title span { display: none; }
+    .wave { font-size: .56rem; }
+  }
+
   /* لينك دكان: يظهر على شاشة البداية ويختفي أول ما اللعب يبدأ */
   body:has(.overlay[hidden]) .dokkan-store,
   body:not(:has(.overlay)) .dokkan-store { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
@@ -113,11 +132,14 @@
   <div class="stats">
     <span class="hearts" id="hearts">♥♥♥♥♥</span>
     <span class="combo" id="combo"><b>×٠</b><i>كومبو</i></span>
+    <span class="wave" id="wave">موجة ١/٥</span>
     <span id="score">٠</span>
   </div>
 </header>
 
 <div class="melody" id="melody"></div>
+
+<div class="tut" id="tut" hidden><b id="tutKey">١</b><span id="tutName">عود</span><i id="tutHint">دوس</i></div>
 
 <div class="mark">© جمال أيمن ٢٠٢٦</div>
 
@@ -145,7 +167,7 @@
 
 <div class="overlay" id="over" hidden>
   <div>
-    <h2>خلص اللحن</h2>
+    <h2 id="overTitle">خلص اللحن</h2>
     <p id="overText"></p>
     <button type="button" id="againBtn">تاني</button>
   </div>
@@ -172,6 +194,9 @@
     comboT: 0,
     hp: 5,
     wave: 1,
+    kills: 0,
+    tut: null,
+    won: false,
     spawnAt: 1.2,
     enemies: [],
     sparks: [],
@@ -303,6 +328,12 @@
     state.comboT = 0;
     state.hp = 5;
     state.wave = 1;
+    state.kills = 0;
+    state.tut = null;
+    state.won = false;
+    const tutEl = document.getElementById('tut');
+    if (tutEl) tutEl.hidden = true;
+    if (!(location.search.includes('auto') && !location.search.includes('tut'))) startTutorial();
     state.spawnAt = 2.8;
     state.enemies = [];
     state.sparks = [];
@@ -318,9 +349,44 @@
     document.getElementById('intro').hidden = true;
   }
 
+  const TUT_STEPS = [
+    { move: 1, name: 'عود', key: '١', hint: 'مسحة واسعة' },
+    { move: 2, name: 'ناي', key: '٢', hint: 'طعنة طويلة' },
+    { move: 3, name: 'طبلة', key: '٣', hint: 'ضربة في الأرض' },
+  ];
+
+  let tutShown = false;
+  function startTutorial() {
+    if (tutShown) return;
+    tutShown = true;
+    state.tut = { step: 0, t: 0, done: false };
+    showTutStep();
+  }
+
+  function showTutStep() {
+    const el = document.getElementById('tut');
+    if (!el || !state.tut) return;
+    const step = TUT_STEPS[state.tut.step];
+    if (!step) { el.hidden = true; return; }
+    document.getElementById('tutKey').textContent = 'دوس ' + step.key;
+    document.getElementById('tutName').textContent = step.name;
+    document.getElementById('tutHint').textContent = step.hint;
+    el.hidden = false;
+  }
+
+  function finishTutorial() {
+    if (!state.tut) return;
+    state.tut.done = true;
+    const el = document.getElementById('tut');
+    if (el) el.hidden = true;
+    state.spawnAt = Math.max(state.spawnAt, 1.4);
+  }
+
   function updateHud() {
     document.getElementById('hearts').textContent = '♥'.repeat(Math.max(0, state.hp)) + '♡'.repeat(Math.max(0, 5 - state.hp));
     document.getElementById('score').textContent = String(state.score);
+    const waveEl = document.getElementById('wave');
+    if (waveEl) waveEl.textContent = `موجة ${Math.min(5, state.wave)}/٥`;
     const comboEl = document.getElementById('combo');
     if (comboEl) {
       const c = state.combo || 0;
@@ -356,6 +422,15 @@
     const p = state.player;
     if (!state.running || p.cooldown > 0) return;
     const spec = MOVES[move];
+    if (state.tut && !state.tut.done) {
+      const want = TUT_STEPS[state.tut.step];
+      if (want && want.move === move) {
+        state.tut.step += 1;
+        state.tut.t = 0;
+        if (state.tut.step >= TUT_STEPS.length) finishTutorial();
+        else showTutStep();
+      }
+    }
     p.cooldown = spec.cooldown;
     p.attack = { kind: spec.kind, t: 0, dur: spec.cooldown * 0.85, spec, dir: p.dir };
     state.freeze = Math.max(state.freeze, 0.04);
@@ -392,6 +467,7 @@
       if (enemy.hp <= 0) {
         enemy.dead = true;
         enemy.deathT = 0.55;
+        state.kills = (state.kills || 0) + 1;
         state.score += Math.round((enemy.kind === 'big' ? 15 : 10) * (1 + Math.min(state.combo || 0, 15) * 0.1));
         state.flash = 0.12;
       }
@@ -424,6 +500,7 @@
       if (enemy.hp <= 0) {
         enemy.dead = true;
         enemy.deathT = 0.55;
+        state.kills = (state.kills || 0) + 1;
         state.score += 20;
       }
     }
@@ -463,9 +540,18 @@
       if (p.attack.t > p.attack.dur) p.attack = null;
     }
 
-    state.wave = 1 + Math.floor(state.score / 90);
+    if (state.tut && !state.tut.done) {
+      state.tut.t += dt;
+      if (state.tut.t > 3.5) {
+        state.tut.step += 1;
+        state.tut.t = 0;
+        if (state.tut.step >= TUT_STEPS.length) finishTutorial();
+        else showTutStep();
+      }
+    }
+    state.wave = Math.min(5, 1 + Math.floor(state.kills / 6));
     state.spawnAt -= dt;
-    if (state.spawnAt <= 0 && state.enemies.filter((e) => !e.dead).length < (state.t < 15 ? 3 : 7)) {
+    if ((!state.tut || state.tut.done) && state.spawnAt <= 0 && state.enemies.filter((e) => !e.dead).length < (state.t < 15 ? 3 : 7)) {
       spawn();
       state.spawnAt = Math.max(0.55, 1.9 - state.wave * 0.12);
     }
@@ -493,6 +579,7 @@
       }
     }
     state.enemies = state.enemies.filter((e) => !e.dead || (e.deathT || 0) > 0);
+    if (state.running && (state.kills || 0) >= 30) winGame();
 
     for (const spark of state.sparks) {
       spark.life -= dt;
@@ -501,6 +588,15 @@
       spark.vy += 420 * dt;
     }
     state.sparks = state.sparks.filter((s) => s.life > 0);
+  }
+
+  function winGame() {
+    state.running = false;
+    state.won = true;
+    const title = document.getElementById('overTitle');
+    if (title) title.textContent = 'ختم';
+    document.getElementById('overText').textContent = `كملت الخمس موجات بـ${state.score} نقطة. اللحن اتقفل.`;
+    document.getElementById('over').hidden = false;
   }
 
   function gameOver() {
@@ -1491,6 +1587,9 @@
   });
   canvas.addEventListener('pointerup', () => { drag = null; });
   canvas.addEventListener('pointercancel', () => { drag = null; });
+
+  const tutChip = document.getElementById('tut');
+  if (tutChip) tutChip.addEventListener('pointerdown', (e) => { e.preventDefault(); finishTutorial(); });
 
   document.getElementById('startBtn').addEventListener('click', () => {
     ensureAudio();
