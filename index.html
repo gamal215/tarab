@@ -386,7 +386,10 @@
     document.getElementById('hearts').textContent = '♥'.repeat(Math.max(0, state.hp)) + '♡'.repeat(Math.max(0, 5 - state.hp));
     document.getElementById('score').textContent = String(state.score);
     const waveEl = document.getElementById('wave');
-    if (waveEl) waveEl.textContent = `موجة ${Math.min(5, state.wave)}/٥`;
+    if (waveEl) {
+      const ar = '٠١٢٣٤٥';
+      waveEl.textContent = `موجة ${ar[Math.min(5, state.wave)] || '١'}/٥`;
+    }
     const comboEl = document.getElementById('combo');
     if (comboEl) {
       const c = state.combo || 0;
